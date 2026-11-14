@@ -1,8 +1,8 @@
+using System;
 using System.Collections.Generic;
 using Snowraph.GameSystem;
-using UnityEngine;
 using Snowraph.Utilities;
-using System;
+using UnityEngine;
 
 namespace Snowraph.VisualEffects
 {
@@ -15,7 +15,7 @@ namespace Snowraph.VisualEffects
 
         #endregion
 
-        #region GameSystem Methods
+        #region IGameSystem Methods
 
         public void Initialize()
         {
@@ -27,17 +27,21 @@ namespace Snowraph.VisualEffects
 
         #region IVisualEffectSystem Methods
 
-        public void PlayVisualEffect(Vector3 position, VisualEffectData visualEffectData, Action<IVisualEffect> OnVisualEffectStarted = null)
+        public void PlayVisualEffect(Vector3 position, VisualEffectData visualEffectData, Action<IVisualEffect> played = null)
         {
-            Pool<IVisualEffect> visualEffectPool;
+            if (visualEffectData == null)
+            {
+                Debug.LogError("Cannot play a null visual effect.");
+                return;
+            }
 
-            if (!_visualEffectPools.TryGetValue(visualEffectData, out visualEffectPool))
+            if (!_visualEffectPools.TryGetValue(visualEffectData, out Pool<IVisualEffect> visualEffectPool))
             {
                 visualEffectPool = CreateVisualEffectPool(visualEffectData);
             }
 
             IVisualEffect visualEffect = StartVisualEffect(position, visualEffectPool);
-            OnVisualEffectStarted?.Invoke(visualEffect);
+            played?.Invoke(visualEffect);
         }
 
         #endregion
@@ -48,31 +52,47 @@ namespace Snowraph.VisualEffects
         {
             IVisualEffect visualEffect = visualEffectPool.GetElement();
             visualEffect.RootTransform.position = position;
-            visualEffect.Play();
+            visualEffect.RootTransform.gameObject.SetActive(true);
 
-            _visualEffectHandles.Add(visualEffect, visualEffectPool);
+            _visualEffectHandles[visualEffect] = visualEffectPool;
             visualEffect.Stopped -= OnVisualEffectStopped;
             visualEffect.Stopped += OnVisualEffectStopped;
 
+            visualEffect.Play();
             return visualEffect;
         }
 
         private void OnVisualEffectStopped(IVisualEffect visualEffect)
         {
-            if (_visualEffectHandles.TryGetValue(visualEffect, out Pool<IVisualEffect> visualEffectPool))
+            visualEffect.Stopped -= OnVisualEffectStopped;
+
+            if (!_visualEffectHandles.TryGetValue(visualEffect, out Pool<IVisualEffect> visualEffectPool))
             {
-                visualEffectPool.ReturnElement(visualEffect);
-                _visualEffectHandles.Remove(visualEffect);
+                return;
             }
 
-            visualEffect.Stopped -= OnVisualEffectStopped;
+            _visualEffectHandles.Remove(visualEffect);
+            visualEffect.RootTransform.gameObject.SetActive(false);
+            visualEffectPool.ReturnElement(visualEffect);
         }
 
         private Pool<IVisualEffect> CreateVisualEffectPool(VisualEffectData visualEffectData)
         {
-            Pool<IVisualEffect> pool = new Pool<IVisualEffect>(visualEffectData.BasePoolCount, visualEffectData.CreateVisualEffect);
+            Pool<IVisualEffect> pool = new Pool<IVisualEffect>(visualEffectData.BasePoolCount, () => CreatePooledVisualEffect(visualEffectData));
             _visualEffectPools.Add(visualEffectData, pool);
             return pool;
+        }
+
+        // Parented under the system so pooled effects live in the bootstrap scene and survive gameplay scene unloads.
+        private IVisualEffect CreatePooledVisualEffect(VisualEffectData visualEffectData)
+        {
+            IVisualEffect visualEffect = visualEffectData.CreateVisualEffect(transform);
+            if (visualEffect != null)
+            {
+                visualEffect.RootTransform.gameObject.SetActive(false);
+            }
+
+            return visualEffect;
         }
 
         #endregion

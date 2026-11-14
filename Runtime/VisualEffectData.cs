@@ -33,7 +33,12 @@ namespace Snowraph.VisualEffects
 
         public IVisualEffect CreateVisualEffect()
         {
-            GameObject visualEffectObject = Instantiate(_prefab);
+            return CreateVisualEffect(null);
+        }
+
+        public IVisualEffect CreateVisualEffect(Transform parent)
+        {
+            GameObject visualEffectObject = Instantiate(_prefab, parent);
             if (visualEffectObject.TryGetComponent(out IVisualEffect visualEffect))
             {
                 return visualEffect;

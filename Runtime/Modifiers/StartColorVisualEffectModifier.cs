@@ -6,7 +6,24 @@ namespace Snowraph.VisualEffects
     {
         #region Private Fields
 
-        private ParticleSystem _particleSystem;
+        [SerializeField] private ParticleSystem _particleSystem;
+
+        #endregion
+
+        #region Properties
+
+        private ParticleSystem Particles
+        {
+            get
+            {
+                if (_particleSystem == null)
+                {
+                    _particleSystem = GetComponent<ParticleSystem>();
+                }
+
+                return _particleSystem;
+            }
+        }
 
         #endregion
 
@@ -14,27 +31,21 @@ namespace Snowraph.VisualEffects
 
         public void SetColor(Color color)
         {
-            var main = _particleSystem.main;
+            ParticleSystem.MainModule main = Particles.main;
             main.startColor = new ParticleSystem.MinMaxGradient(color);
         }
 
         public void SetRandomColors(Color[] colors)
         {
             Gradient gradient = new Gradient();
-
             gradient.mode = GradientMode.Fixed;
 
             GradientColorKey[] colorKeys = new GradientColorKey[colors.Length];
-
-            int colorKeyIndex = 0;
-
             float separator = 1f / colors.Length;
 
             for (int i = 0; i < colors.Length; i++)
             {
-                colorKeys[colorKeyIndex] = new GradientColorKey(colors[i], separator * i + separator);
-
-                colorKeyIndex++;
+                colorKeys[i] = new GradientColorKey(colors[i], separator * i + separator);
             }
 
             GradientAlphaKey[] alphaKeys = new GradientAlphaKey[2];
@@ -43,18 +54,16 @@ namespace Snowraph.VisualEffects
 
             gradient.SetKeys(colorKeys, alphaKeys);
 
-            var main = _particleSystem.main;
-
-            ParticleSystem.MinMaxGradient minMaxGradient;
-            minMaxGradient = new ParticleSystem.MinMaxGradient(gradient);
+            ParticleSystem.MinMaxGradient minMaxGradient = new ParticleSystem.MinMaxGradient(gradient);
             minMaxGradient.mode = ParticleSystemGradientMode.RandomColor;
 
+            ParticleSystem.MainModule main = Particles.main;
             main.startColor = minMaxGradient;
         }
 
         public void ResetModifier()
         {
-            var main = _particleSystem.main;
+            ParticleSystem.MainModule main = Particles.main;
             main.startColor = Color.white;
         }
 

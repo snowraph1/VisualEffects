@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 
 namespace Snowraph.VisualEffects
@@ -8,15 +7,17 @@ namespace Snowraph.VisualEffects
     public class ParticleVisualEffect : MonoBehaviour, IVisualEffect
     {
         #region Private Fields
+
         [SerializeField] private ParticleSystem _particleSystem;
 
         private List<IVisualEffectModifier> _visualEffectModifiers;
-
-        public event Action<IVisualEffect> Stopped;
+        private bool _playing;
 
         #endregion
 
-        #region IVisualEffectModifier Properties
+        #region IVisualEffect Properties
+
+        public event Action<IVisualEffect> Stopped;
 
         public Transform RootTransform
         {
@@ -29,39 +30,54 @@ namespace Snowraph.VisualEffects
 
         public void Play()
         {
-            if (_visualEffectModifiers == null)
+            if (_particleSystem == null)
             {
-                IVisualEffectModifier[] modifiers = GetComponentsInChildren<IVisualEffectModifier>();
-                _visualEffectModifiers = modifiers.ToList();
+                _particleSystem = GetComponentInChildren<ParticleSystem>(true);
             }
 
-            _particleSystem.Play();
+            // OnParticleSystemStopped only fires on the root system when its stop action is Callback.
+            ParticleSystem.MainModule main = _particleSystem.main;
+            main.stopAction = ParticleSystemStopAction.Callback;
+
+            _playing = true;
+            _particleSystem.Play(true);
         }
 
         public void Stop()
         {
+            if (!_playing)
+            {
+                return;
+            }
+
+            _playing = false;
             _particleSystem.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             Stopped?.Invoke(this);
         }
 
         public T GetModifiers<T>() where T : Component
         {
+            if (_visualEffectModifiers == null)
+            {
+                _visualEffectModifiers = new List<IVisualEffectModifier>();
+                GetComponentsInChildren(true, _visualEffectModifiers);
+            }
+
             for (int i = 0; i < _visualEffectModifiers.Count; i++)
             {
-                if (_visualEffectModifiers[i].GetType() == typeof(T))
+                if (_visualEffectModifiers[i] is T modifier)
                 {
-                    return (T)_visualEffectModifiers[i];
+                    return modifier;
                 }
             }
 
-            return default(T);
+            return null;
         }
 
         #endregion
 
         #region Particle Methods
 
-        // This triggers automatically when the particle system stops and all particles die
         private void OnParticleSystemStopped()
         {
             Stop();
