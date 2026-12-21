@@ -242,7 +242,7 @@ namespace Snowraph.VisualEffects
                     free = NextFreeSlot(free);
                     if (free < 0)
                     {
-                        break;
+                        continue;
                     }
 
                     target = _slots[free];
