@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -9,7 +10,7 @@ namespace Snowraph.VisualEffects
 
         [Tooltip("Camera the lights are kept near; falls back to Camera.main.")]
         [SerializeField] private Camera _viewer;
-        [Min(1)]
+        [Min(0)]
         [SerializeField] private int _maxLights = 16;
         [Tooltip("Sources in the same cell share one light. Cells are this size near the viewer and double each time the distance passes 1, 3, 7... times Detail Distance.")]
         [Min(0.05f)]
@@ -37,8 +38,13 @@ namespace Snowraph.VisualEffects
         [SerializeField] private LightRenderMode _renderMode = LightRenderMode.Auto;
         [SerializeField] private LayerMask _cullingMask = ~0;
 
+        private const int NoSlot = -1;
+        private const int NewSource = -2;
+
         private readonly List<ILightSource> _sources = new List<ILightSource>();
-        private Slot[] _slots;
+        private readonly List<int> _sourceSlots = new List<int>();
+        private Slot[] _slots = Array.Empty<Slot>();
+        private bool _initialized;
         private float _nextRefresh;
 
         private class Slot
@@ -65,7 +71,7 @@ namespace Snowraph.VisualEffects
             get
             {
                 int count = 0;
-                for (int i = 0; _slots != null && i < _slots.Length; i++)
+                for (int i = 0; i < _slots.Length; i++)
                 {
                     if (_slots[i].Fade > 0f)
                     {
@@ -77,13 +83,27 @@ namespace Snowraph.VisualEffects
             }
         }
 
+        public int MaxLights
+        {
+            get { return _maxLights; }
+            set
+            {
+                _maxLights = Mathf.Max(0, value);
+                if (_initialized)
+                {
+                    ResizeSlots();
+                }
+            }
+        }
+
         #endregion
 
         #region MonoBehaviour Methods
 
-        private void Update()
+        // After Update, so a source spawned this frame is lit in the frame it first shows.
+        private void LateUpdate()
         {
-            if (_slots == null)
+            if (_slots.Length == 0)
             {
                 return;
             }
@@ -107,20 +127,8 @@ namespace Snowraph.VisualEffects
 
         public void Initialize()
         {
-            _slots = new Slot[_maxLights];
-            for (int i = 0; i < _maxLights; i++)
-            {
-                GameObject go = new GameObject("PooledLight" + i);
-                go.transform.SetParent(transform, false);
-                Light light = go.AddComponent<Light>();
-                light.type = LightType.Point;
-                light.shadows = LightShadows.None;
-                light.renderMode = _renderMode;
-                light.cullingMask = _cullingMask;
-                light.intensity = 0f;
-                light.enabled = false;
-                _slots[i] = new Slot { Light = light };
-            }
+            _initialized = true;
+            ResizeSlots();
         }
 
         #endregion
@@ -132,15 +140,21 @@ namespace Snowraph.VisualEffects
             if (source != null && !_sources.Contains(source))
             {
                 _sources.Add(source);
+                _sourceSlots.Add(NewSource);
+                _nextRefresh = 0f;
             }
         }
 
         public void Unregister(ILightSource source)
         {
-            if (!_sources.Remove(source) || _slots == null)
+            int index = _sources.IndexOf(source);
+            if (index < 0)
             {
                 return;
             }
+
+            _sources.RemoveAt(index);
+            _sourceSlots.RemoveAt(index);
 
             for (int i = 0; i < _slots.Length; i++)
             {
@@ -156,6 +170,39 @@ namespace Snowraph.VisualEffects
         #endregion
 
         #region Private Methods
+
+        private void ResizeSlots()
+        {
+            int before = _slots.Length;
+            for (int i = _maxLights; i < before; i++)
+            {
+                Destroy(_slots[i].Light.gameObject);
+            }
+
+            Array.Resize(ref _slots, _maxLights);
+            for (int i = before; i < _maxLights; i++)
+            {
+                _slots[i] = CreateSlot(i);
+            }
+
+            // Group afresh: with more lights, the coarse cells kept for a few would relax too cautiously to use them.
+            _level = 0;
+            _nextRefresh = 0f;
+        }
+
+        private Slot CreateSlot(int index)
+        {
+            GameObject go = new GameObject("PooledLight" + index);
+            go.transform.SetParent(transform, false);
+            Light light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.shadows = LightShadows.None;
+            light.renderMode = _renderMode;
+            light.cullingMask = _cullingMask;
+            light.intensity = 0f;
+            light.enabled = false;
+            return new Slot { Light = light };
+        }
 
         private void TickSlot(Slot slot, float step)
         {

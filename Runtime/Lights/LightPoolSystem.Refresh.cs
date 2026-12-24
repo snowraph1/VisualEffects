@@ -30,6 +30,7 @@ namespace Snowraph.VisualEffects
             public float Score;
             public bool Chosen;
             public int Slot;
+            public float StartFade;
         }
 
         #endregion
@@ -53,6 +54,7 @@ namespace Snowraph.VisualEffects
             GeometryUtility.CalculateFrustumPlanes(viewer, _planes);
             FitLevel(eye);
             ChooseClusters();
+            CarryFades();
             KeepSlots();
             FillSlots();
             GatherMembers();
@@ -141,7 +143,7 @@ namespace Snowraph.VisualEffects
             }
 
             int index = _clusterCount++;
-            _clusters[index] = new Cluster { Cell = cell, Slot = -1 };
+            _clusters[index] = new Cluster { Cell = cell, Slot = NoSlot };
             _cells[(coords, band)] = index;
             return index;
         }
@@ -183,6 +185,23 @@ namespace Snowraph.VisualEffects
         private int CompareScores(int a, int b)
         {
             return _clusters[b].Score.CompareTo(_clusters[a].Score);
+        }
+
+        // New sources start lit, and one that had a light keeps its brightness when its cell splits.
+        private void CarryFades()
+        {
+            for (int i = 0; i < _sources.Count; i++)
+            {
+                int index = _sourceCluster[i];
+                int slot = _sourceSlots[i];
+                if (index < 0 || slot == NoSlot || slot >= _slots.Length)
+                {
+                    continue;
+                }
+
+                float fade = slot == NewSource ? 1f : _slots[slot].Fade;
+                _clusters[index].StartFade = Mathf.Max(_clusters[index].StartFade, fade);
+            }
         }
 
         private void KeepSlots()
@@ -227,7 +246,6 @@ namespace Snowraph.VisualEffects
 
         private void FillSlots()
         {
-            int free = 0;
             for (int i = 0; i < _order.Count; i++)
             {
                 ref Cluster cluster = ref _clusters[_order[i]];
@@ -239,14 +257,15 @@ namespace Snowraph.VisualEffects
                 Slot target;
                 if (cluster.Slot < 0)
                 {
-                    free = NextFreeSlot(free);
-                    if (free < 0)
+                    int free = FindFreeSlot(cluster.StartFade > 0f);
+                    if (free == NoSlot)
                     {
-                        break;
+                        continue;
                     }
 
                     target = _slots[free];
                     target.Assigned = true;
+                    target.Fade = 0f;
                     target.Offset = Vector3.zero;
                     target.Light.transform.position = Center(cluster);
                     cluster.Slot = free;
@@ -258,23 +277,31 @@ namespace Snowraph.VisualEffects
                 }
 
                 target.Members.Clear();
+                target.Fade = Mathf.Max(target.Fade, cluster.StartFade);
                 target.Intensity = ClusterIntensity(cluster);
                 target.Light.color = cluster.Color / cluster.Sum;
                 target.Light.range = cluster.Range + (cluster.Sum > cluster.Peak ? cluster.Cell * 0.5f : 0f);
             }
         }
 
-        private int NextFreeSlot(int start)
+        private int FindFreeSlot(bool takeFading)
         {
-            for (int i = Mathf.Max(start, 0); i < _slots.Length; i++)
+            int best = NoSlot;
+            for (int i = 0; i < _slots.Length; i++)
             {
-                if (!_slots[i].Assigned && _slots[i].Fade <= 0f)
+                Slot slot = _slots[i];
+                if (slot.Assigned || (!takeFading && slot.Fade > 0f))
                 {
-                    return i;
+                    continue;
+                }
+
+                if (best == NoSlot || slot.Fade < _slots[best].Fade)
+                {
+                    best = i;
                 }
             }
 
-            return -1;
+            return best;
         }
 
         private void GatherMembers()
@@ -282,12 +309,12 @@ namespace Snowraph.VisualEffects
             for (int i = 0; i < _sources.Count; i++)
             {
                 int index = _sourceCluster[i];
-                if (index < 0 || _clusters[index].Slot < 0)
+                int slot = index < 0 ? NoSlot : _clusters[index].Slot;
+                _sourceSlots[i] = slot;
+                if (slot != NoSlot)
                 {
-                    continue;
+                    _slots[slot].Members.Add(_sources[i]);
                 }
-
-                _slots[_clusters[index].Slot].Members.Add(_sources[i]);
             }
         }
 
